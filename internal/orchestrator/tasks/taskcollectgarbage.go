@@ -10,6 +10,7 @@ import (
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/logstore"
 	"github.com/garethgeorge/backrest/internal/oplog"
+	"github.com/garethgeorge/backrest/internal/protoutil"
 	"go.uber.org/zap"
 )
 
@@ -126,7 +127,9 @@ func (t *CollectGarbageTask) gcOperations(runner TaskRunner) error {
 	// keep track of IDs that are still valid and of the IDs that are being forgotten
 	validIDs := make(map[int64]struct{})
 	forgetIDs := []int64{}
-	curTime := time.Now().UnixMilli()
+	now := time.Now()
+	curTime := now.UnixMilli()
+	retentionHistoryCutoff := now.AddDate(0, 0, -30).UnixMilli()
 
 	var deletedByMaxAge, deletedByMaxCount, deletedByForgottenSnapshot, deletedByUnknownPeerKeyid int
 	deletedByType := make(map[string]int)
@@ -146,6 +149,13 @@ func (t *CollectGarbageTask) gcOperations(runner TaskRunner) error {
 			}
 		}
 
+		// Keep evidence for the 30-day dashboard even when the flow's own
+		// snapshot has been forgotten or the usual operation count is exceeded.
+		for _, snapshot := range protoutil.RetentionRemovedSnapshots(op) {
+			if snapshot.GetUnixTimeMs() >= retentionHistoryCutoff {
+				return nil
+			}
+		}
 		forgot, ok := snapshotForgottenForFlow[op.FlowId]
 		if ok {
 			if forgot {

@@ -490,6 +490,8 @@
   "dashboard_history_legend_issue": "Problema",
   "dashboard_history_legend_missed": "Omitido",
   "dashboard_history_missed": "{count} días omitidos",
+  "dashboard_history_legend_retention_removed": "Eliminada por retención",
+  "dashboard_history_retention_removed": "{count} por retención",
   "dashboard_history_no_data": "El historial de copias de seguridad se completará a medida que se ejecuten",
   "dashboard_history_summary": "{details} en los últimos 30 días",
   "dashboard_history_tooltip_before_start": "Antes de empezar",

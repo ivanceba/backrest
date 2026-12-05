@@ -1,9 +1,94 @@
 package api
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
+	v1 "github.com/garethgeorge/backrest/gen/go/v1"
+	"github.com/garethgeorge/backrest/internal/cryptoutil"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
+
+func TestSummarySeparatesRetentionFromMissingBackups(t *testing.T) {
+	first := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
+	removedAt := first.Add(time.Hour)
+	now := first.AddDate(0, 0, 3).Add(12 * time.Hour)
+	acc := newSummaryAcc(first)
+	snapshot := &v1.ResticSnapshot{Id: "removed", UnixTimeMs: removedAt.UnixMilli()}
+	acc.observeRetention(snapshot)
+	acc.observeRetention(snapshot) // repeated records cannot double-count a snapshot
+	acc.okBackupDates = append(acc.okBackupDates, now.Add(-time.Hour))
+
+	history := acc.finalize("test", now, 30*time.Hour).HistoryLast_30Days
+	if got := len(history); got != 4 {
+		t.Fatalf("got %d days, want 4", got)
+	}
+	if got := history[0]; got.Overdue || got.GetRetentionRemoved() != 1 {
+		t.Fatalf("retention day was not recorded correctly: %v", got)
+	}
+	if got := history[1]; !got.Overdue || got.GetRetentionRemoved() != 0 {
+		t.Fatalf("a genuinely missed day must stay overdue: %v", got)
+	}
+	if got := history[3]; got.Overdue || got.GetRetentionRemoved() != 0 {
+		t.Fatalf("a fresh backup must not inherit a retention marker: %v", got)
+	}
+}
+
+func TestGetSummaryDashboardRoutesRetentionByPlan(t *testing.T) {
+	repoGUID := cryptoutil.MustRandomID(cryptoutil.DefaultIDBits)
+	sut := createSystemUnderTest(t, createConfigManager(&v1.Config{
+		Version: 4, Modno: 1234, Instance: "test",
+		Repos: []*v1.Repo{
+			{Id: "local", Guid: repoGUID, Uri: t.TempDir(), Password: "test"},
+		},
+		Plans: []*v1.Plan{
+			{Id: "a", Repo: "local", Paths: []string{t.TempDir()}},
+			{Id: "b", Repo: "local", Paths: []string{t.TempDir()}},
+		},
+	}))
+	now := time.Now()
+	snapshotTime := localMidnight(now).AddDate(0, 0, -3).Add(time.Hour)
+	for idx, policy := range []*v1.RetentionPolicy{
+		{Policy: &v1.RetentionPolicy_PolicyKeepLastN{PolicyKeepLastN: 7}},
+		nil, // a manual removal cannot produce a retention marker
+	} {
+		start := now.Add(-time.Duration(idx+1) * time.Hour).UnixMilli()
+		snapshotID := []string{"a-retention", "a-manual"}[idx]
+		if err := sut.oplog.Add(&v1.Operation{
+			InstanceId: "test", RepoId: "local", RepoGuid: repoGUID, PlanId: "_system_",
+			FlowId: int64(idx + 1), Status: v1.OperationStatus_STATUS_SUCCESS,
+			UnixTimeStartMs: start, UnixTimeEndMs: start + 1000,
+			Op: &v1.Operation_OperationForget{OperationForget: &v1.OperationForget{
+				Policy: policy,
+				Forget: []*v1.ResticSnapshot{
+					{Id: snapshotID, UnixTimeMs: snapshotTime.UnixMilli(), Tags: []string{"plan:a", "created-by:test"}},
+				},
+			}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	response, err := sut.handler.GetSummaryDashboard(context.Background(), connect.NewRequest(&emptypb.Empty{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, summary := range append(response.Msg.PlanSummaries, response.Msg.RepoSummaries...) {
+		var removed int64
+		for _, day := range summary.HistoryLast_30Days {
+			removed += day.GetRetentionRemoved()
+		}
+		want := int64(1)
+		if summary.Id == "b" {
+			want = 0
+		}
+		if removed != want {
+			t.Errorf("%s: retention removals = %d, want %d", summary.Id, removed, want)
+		}
+	}
+}
 
 func TestSummaryOverdueFlags(t *testing.T) {
 	// Fixed UTC reference: "today" is Jun 30 2026; the window is the prior 9 days.
