@@ -495,6 +495,8 @@
   "dashboard_history_legend_missed": "Missed",
   "dashboard_history_legend_inprogress": "In progress",
   "dashboard_history_missed": "{count} days missed",
+  "dashboard_history_legend_retention_removed": "Removed by retention",
+  "dashboard_history_retention_removed": "{count} removed by retention",
   "dashboard_history_no_data": "Backup history will fill in as it runs",
   "dashboard_history_summary": "{details} in the last 30 days",
   "dashboard_history_tooltip_before_start": "Before you started",

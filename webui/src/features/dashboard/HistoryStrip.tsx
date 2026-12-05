@@ -12,6 +12,7 @@ type CellKind =
   | "beforeStart"
   | "idle"
   | "overdue"
+  | "retentionRemoved"
   | "inprogress"
   | "ok"
   | "warn"
@@ -31,6 +32,7 @@ const CELL_STYLE: Record<CellKind, { bg: string; dim: boolean }> = {
   idle: { bg: "bg.muted", dim: false },
   // The schedule expected a backup that never came: clearly visible neutral fill.
   overdue: { bg: "bg.emphasized", dim: false },
+  retentionRemoved: { bg: "purple.400", dim: false },
   inprogress: { bg: "blue.400", dim: false },
   ok: { bg: "green.500", dim: false },
   warn: { bg: "orange.400", dim: false },
@@ -74,6 +76,7 @@ function cellKind(
 ): CellKind {
   const counts = bucket?.statusCounts ?? [];
   if (counts.length === 0) {
+    if (Number(bucket?.retentionRemoved ?? 0) > 0) return "retentionRemoved";
     // No backup this day: only alarming if the server says one was due.
     return bucket?.overdue ? "overdue" : "idle";
   }
@@ -129,12 +132,16 @@ function summaryText(cells: DayCell[]): string {
   const active = cells.filter((c) => c.kind !== "beforeStart");
   if (active.length === 0) return m.dashboard_history_no_data();
   const missed = active.filter((c) => c.kind === "overdue").length;
+  const removed = active.filter((c) => c.kind === "retentionRemoved").length;
   const issues = active.filter(
     (c) => c.kind === "warn" || c.kind === "err",
   ).length;
-  if (missed === 0 && issues === 0) return m.dashboard_history_all_backed_up();
+  if (missed === 0 && issues === 0 && removed === 0)
+    return m.dashboard_history_all_backed_up();
   const parts: string[] = [];
   if (missed) parts.push(m.dashboard_history_missed({ count: missed }));
+  if (removed)
+    parts.push(m.dashboard_history_retention_removed({ count: removed }));
   if (issues) parts.push(m.dashboard_history_issues({ count: issues }));
   return m.dashboard_history_summary({ details: parts.join(" · ") });
 }
@@ -176,6 +183,10 @@ const DayTooltip = ({ cell }: { cell: DayCell }) => {
       {cell.kind === "beforeStart" ? (
         <Text fontSize="11px" color="fg.muted">
           {m.dashboard_history_tooltip_before_start()}
+        </Text>
+      ) : cell.kind === "retentionRemoved" ? (
+        <Text fontSize="11px" color="fg.muted">
+          {m.dashboard_history_legend_retention_removed()}
         </Text>
       ) : !hasBackups ? (
         <Text
@@ -291,6 +302,10 @@ export const HistoryStrip = ({
           {
             label: m.dashboard_history_legend_missed(),
             color: "bg.emphasized",
+          },
+          {
+            label: m.dashboard_history_legend_retention_removed(),
+            color: "purple.400",
           },
         ].map(({ label, color }) => (
           <Flex key={label} align="center" gap="5px">
