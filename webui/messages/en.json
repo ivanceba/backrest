@@ -472,6 +472,7 @@
   "dashboard_history_issues": "{count} with issues",
   "dashboard_history_legend_issue": "Issue",
   "dashboard_history_legend_missed": "Missed",
+  "dashboard_history_legend_retention_removed": "Removed by retention",
   "dashboard_history_legend_inprogress": "In progress",
   "dashboard_history_missed": "{count} days missed",
   "dashboard_history_no_backups_30d": "No backups in the last 30 days",

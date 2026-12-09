@@ -12,6 +12,7 @@ type CellKind =
   | "beforeStart"
   | "idle"
   | "overdue"
+  | "retentionRemoved"
   | "inprogress"
   | "ok"
   | "warn"
@@ -31,6 +32,7 @@ const CELL_STYLE: Record<CellKind, { bg: string; dim: boolean }> = {
   idle: { bg: "bg.muted", dim: false },
   // The schedule expected a backup that never came: clearly visible neutral fill.
   overdue: { bg: "bg.emphasized", dim: false },
+  retentionRemoved: { bg: "purple.400", dim: false },
   inprogress: { bg: "blue.400", dim: false },
   ok: { bg: "green.500", dim: false },
   warn: { bg: "orange.400", dim: false },
@@ -73,7 +75,9 @@ function cellKind(
   bucket: SummaryDashboardResponse_DayStatusBucket | undefined,
 ): CellKind {
   const counts = bucket?.statusCounts ?? [];
+  const removed = bucket?.retentionRemoved ?? 0n;
   if (counts.length === 0) {
+    if (removed > 0n) return "retentionRemoved";
     // No backup this day: only alarming if the server says one was due.
     return bucket?.overdue ? "overdue" : "idle";
   }
@@ -85,6 +89,7 @@ function cellKind(
     }
   }
   // A day with operations but no recognized status (e.g. only in-progress).
+  if (removed > 0n && (!worst || worst === "ok")) return "retentionRemoved";
   return worst ?? "other";
 }
 
@@ -132,7 +137,7 @@ function summaryText(cells: DayCell[]): string {
   const issues = active.filter(
     (c) => c.kind === "warn" || c.kind === "err",
   ).length;
-  const hasBackups = active.some((c) =>
+  const hasBackups = active.some((c) => (c.bucket?.retentionRemoved ?? 0n) > 0n ||
     (c.bucket?.statusCounts ?? []).some(
       (sc) => STATUS_CAT[sc.status] !== null,
     ),
@@ -195,11 +200,16 @@ const DayTooltip = ({ cell }: { cell: DayCell }) => {
       <Text fontWeight="600" fontSize="12px" mb={hasBackups ? 1.5 : 0}>
         {cell.label}
       </Text>
+      {(cell.bucket?.retentionRemoved ?? 0n) > 0n && (
+        <Text fontSize="11px" color="fg.muted">
+          {m.dashboard_history_legend_retention_removed()}
+        </Text>
+      )}
       {cell.kind === "beforeStart" ? (
         <Text fontSize="11px" color="fg.muted">
           {m.dashboard_history_tooltip_before_start()}
         </Text>
-      ) : !hasBackups ? (
+      ) : cell.kind === "retentionRemoved" && !hasBackups ? null : !hasBackups ? (
         <Text
           fontSize="11px"
           fontWeight={cell.bucket?.overdue ? "600" : "400"}
@@ -265,6 +275,8 @@ function cellAriaLabel(cell: DayCell): string {
       return `${cell.label}: ${m.dashboard_history_tooltip_before_start()}`;
     case "overdue":
       return `${cell.label}: ${m.dashboard_history_tooltip_overdue()}`;
+    case "retentionRemoved":
+      return `${cell.label}: ${m.dashboard_history_legend_retention_removed()}`;
     case "ok":
       return `${cell.label}: ${m.dashboard_state_label_ok()}`;
     case "warn":
@@ -340,6 +352,10 @@ export const HistoryStrip = ({
           {
             label: m.dashboard_history_legend_missed(),
             color: "bg.emphasized",
+          },
+          {
+            label: m.dashboard_history_legend_retention_removed(),
+            color: "purple.400",
           },
         ].map(({ label, color }) => (
           <Flex key={label} align="center" gap="5px">

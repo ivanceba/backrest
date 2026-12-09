@@ -10,6 +10,7 @@ import (
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/logstore"
 	"github.com/garethgeorge/backrest/internal/oplog"
+	"github.com/garethgeorge/backrest/internal/protoutil"
 	"go.uber.org/zap"
 )
 
@@ -143,7 +144,9 @@ func (t *CollectGarbageTask) gcOperations(runner TaskRunner) error {
 	validIDs := make(map[int64]struct{})
 	forgetIDs := []int64{}
 	var updateOps []*v1.Operation
-	curTime := time.Now().UnixMilli()
+	now := time.Now()
+	curTime := now.UnixMilli()
+	retentionCutoff := now.AddDate(0, 0, -30).UnixMilli()
 
 	var deletedByMaxAge, deletedByMaxCount, deletedByForgottenSnapshot, deletedByUnknownPeerKeyid int
 	deletedByType := make(map[string]int)
@@ -166,6 +169,12 @@ func (t *CollectGarbageTask) gcOperations(runner TaskRunner) error {
 			}
 		}
 
+		// Preserve the reason for snapshot removal within the dashboard window.
+		for _, snapshot := range protoutil.RetentionRemovedSnapshots(op) {
+			if snapshot.GetUnixTimeMs() >= retentionCutoff {
+				return nil
+			}
+		}
 		forgot, hasSnapshot := snapshotForgottenForFlow[op.FlowId]
 		_, isIndexSnapshot := op.Op.(*v1.Operation_OperationIndexSnapshot)
 

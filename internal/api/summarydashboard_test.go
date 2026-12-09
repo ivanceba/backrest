@@ -21,6 +21,19 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
+func TestSummaryRetentionDay(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	yesterday := now.AddDate(0, 0, -1)
+	acc := newSummaryAcc(localMidnight(now).AddDate(0, 0, -29))
+	snapshot := &v1.ResticSnapshot{Id: "removed", UnixTimeMs: yesterday.UnixMilli()}
+	acc.observeRetention(snapshot)
+	acc.observeRetention(snapshot)
+	history := acc.finalize("demo", now, 12*time.Hour).GetHistoryLast_30Days()
+	if len(history) != 2 || history[0].GetRetentionRemoved() != 1 || history[0].GetOverdue() {
+		t.Fatalf("want one removal and no omission on the original backup day, got %v", history)
+	}
+}
+
 func TestSummaryOverdueFlags(t *testing.T) {
 	// Fixed UTC reference: "today" is Jun 30 2026; the window is the prior 9 days.
 	day := func(n int) time.Time { return time.Date(2026, 6, 21, 0, 0, 0, 0, time.UTC).AddDate(0, 0, n) }

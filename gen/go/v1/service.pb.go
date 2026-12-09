@@ -2496,14 +2496,15 @@ func (x *SummaryDashboardResponse_BackupChart) GetBytesAdded() []int64 {
 }
 
 type SummaryDashboardResponse_DayStatusBucket struct {
-	state         protoimpl.MessageState                     `protogen:"open.v1"`
-	TimestampMs   int64                                      `protobuf:"varint,1,opt,name=timestamp_ms,json=timestampMs,proto3" json:"timestamp_ms,omitempty"`    // start-of-day timestamp this bucket represents
-	BytesAdded    int64                                      `protobuf:"varint,2,opt,name=bytes_added,json=bytesAdded,proto3" json:"bytes_added,omitempty"`       // bytes added by backups that day
-	BytesScanned  int64                                      `protobuf:"varint,3,opt,name=bytes_scanned,json=bytesScanned,proto3" json:"bytes_scanned,omitempty"` // bytes scanned by backups that day
-	StatusCounts  []*SummaryDashboardResponse_StatusAndCount `protobuf:"bytes,4,rep,name=status_counts,json=statusCounts,proto3" json:"status_counts,omitempty"`  // backup count per status for the day
-	Overdue       bool                                       `protobuf:"varint,5,opt,name=overdue,proto3" json:"overdue,omitempty"`                               // gap since the last good backup exceeded the schedule's nominal period during this day
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState                     `protogen:"open.v1"`
+	TimestampMs      int64                                      `protobuf:"varint,1,opt,name=timestamp_ms,json=timestampMs,proto3" json:"timestamp_ms,omitempty"`                // start-of-day timestamp this bucket represents
+	BytesAdded       int64                                      `protobuf:"varint,2,opt,name=bytes_added,json=bytesAdded,proto3" json:"bytes_added,omitempty"`                   // bytes added by backups that day
+	BytesScanned     int64                                      `protobuf:"varint,3,opt,name=bytes_scanned,json=bytesScanned,proto3" json:"bytes_scanned,omitempty"`             // bytes scanned by backups that day
+	StatusCounts     []*SummaryDashboardResponse_StatusAndCount `protobuf:"bytes,4,rep,name=status_counts,json=statusCounts,proto3" json:"status_counts,omitempty"`              // backup count per status for the day
+	Overdue          bool                                       `protobuf:"varint,5,opt,name=overdue,proto3" json:"overdue,omitempty"`                                           // gap since the last good backup exceeded the schedule's nominal period during this day
+	RetentionRemoved int64                                      `protobuf:"varint,6,opt,name=retention_removed,json=retentionRemoved,proto3" json:"retention_removed,omitempty"` // snapshots made on this day and later removed by a retention policy
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SummaryDashboardResponse_DayStatusBucket) Reset() {
@@ -2569,6 +2570,13 @@ func (x *SummaryDashboardResponse_DayStatusBucket) GetOverdue() bool {
 		return x.Overdue
 	}
 	return false
+}
+
+func (x *SummaryDashboardResponse_DayStatusBucket) GetRetentionRemoved() int64 {
+	if x != nil {
+		return x.RetentionRemoved
+	}
+	return 0
 }
 
 type SummaryDashboardResponse_StatusAndCount struct {
@@ -2805,7 +2813,7 @@ const file_v1_service_proto_rawDesc = "" +
 	"\x11RemoveRepoRequest\x12\x17\n" +
 	"\arepo_id\x18\x01 \x01(\tR\x06repoId\";\n" +
 	"\x16CancelOperationRequest\x12!\n" +
-	"\foperation_id\x18\x01 \x01(\x03R\voperationId\"\xaf\v\n" +
+	"\foperation_id\x18\x01 \x01(\x03R\voperationId\"\xdc\v\n" +
 	"\x18SummaryDashboardResponse\x12K\n" +
 	"\x0erepo_summaries\x18\x01 \x03(\v2$.v1.SummaryDashboardResponse.SummaryR\rrepoSummaries\x12K\n" +
 	"\x0eplan_summaries\x18\x02 \x03(\v2$.v1.SummaryDashboardResponse.SummaryR\rplanSummaries\x12\x1f\n" +
@@ -2835,14 +2843,15 @@ const file_v1_service_proto_rawDesc = "" +
 	"durationMs\x12+\n" +
 	"\x06status\x18\x04 \x03(\x0e2\x13.v1.OperationStatusR\x06status\x12\x1f\n" +
 	"\vbytes_added\x18\x05 \x03(\x03R\n" +
-	"bytesAdded\x1a\xe6\x01\n" +
+	"bytesAdded\x1a\x93\x02\n" +
 	"\x0fDayStatusBucket\x12!\n" +
 	"\ftimestamp_ms\x18\x01 \x01(\x03R\vtimestampMs\x12\x1f\n" +
 	"\vbytes_added\x18\x02 \x01(\x03R\n" +
 	"bytesAdded\x12#\n" +
 	"\rbytes_scanned\x18\x03 \x01(\x03R\fbytesScanned\x12P\n" +
 	"\rstatus_counts\x18\x04 \x03(\v2+.v1.SummaryDashboardResponse.StatusAndCountR\fstatusCounts\x12\x18\n" +
-	"\aoverdue\x18\x05 \x01(\bR\aoverdue\x1aS\n" +
+	"\aoverdue\x18\x05 \x01(\bR\aoverdue\x12+\n" +
+	"\x11retention_removed\x18\x06 \x01(\x03R\x10retentionRemoved\x1aS\n" +
 	"\x0eStatusAndCount\x12\x14\n" +
 	"\x05count\x18\x01 \x01(\x03R\x05count\x12+\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x13.v1.OperationStatusR\x06status\"\xab\x01\n" +
