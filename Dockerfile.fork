@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+ARG BACKREST_BASE=ghcr.io/garethgeorge/backrest:v1.15.0-beta.2
+ARG BACKREST_VERSION=v1.15.0-beta.2-dev
+ARG BACKREST_REVISION
+
+FROM node:24-bookworm-slim AS web
+ARG BACKREST_VERSION
+WORKDIR /src/webui
+RUN npm install --global pnpm@9.15.9
+COPY webui/package.json webui/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY webui/ ./
+RUN BACKREST_BUILD_VERSION="${BACKREST_VERSION#v}" pnpm run build
+
+FROM golang:1.27-bookworm AS compile
+ARG BACKREST_VERSION
+ARG BACKREST_REVISION
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . ./
+COPY --from=web /src/webui/dist ./webui/dist
+RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath \
+    -ldflags="-s -w -X main.version=${BACKREST_VERSION#v} -X main.commit=$BACKREST_REVISION" \
+    -o /build/backrest ./cmd/backrest
+
+FROM ${BACKREST_BASE}
+ARG BACKREST_VERSION
+ARG BACKREST_REVISION
+LABEL org.opencontainers.image.source="https://github.com/ivanceba/backrest" \
+      org.opencontainers.image.version="$BACKREST_VERSION" \
+      org.opencontainers.image.revision="$BACKREST_REVISION"
+COPY --from=compile /build/backrest /backrest

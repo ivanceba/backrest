@@ -12,6 +12,7 @@ import (
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/env"
 	"github.com/garethgeorge/backrest/internal/oplog"
+	"github.com/garethgeorge/backrest/internal/orchestrator/repo"
 	"github.com/garethgeorge/backrest/internal/protoutil"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -42,11 +43,15 @@ func (s *BackrestHandler) GetSummaryDashboard(ctx context.Context, req *connect.
 	// dispatched to at most one of each.
 	repoAccs := make(map[string]*summaryAcc, len(cfg.Repos)) // keyed by repo GUID
 	planAccs := make(map[string]*summaryAcc, len(cfg.Plans)) // keyed by plan ID
+	repoIDs := make(map[string]string, len(cfg.Repos))
+	planRepos := make(map[string]string, len(cfg.Plans))
 	for _, repo := range cfg.Repos {
 		repoAccs[repo.GetGuid()] = newSummaryAcc(cutoffMidnight)
+		repoIDs[repo.GetGuid()] = repo.GetId()
 	}
 	for _, plan := range cfg.Plans {
 		planAccs[plan.Id] = newSummaryAcc(cutoffMidnight)
+		planRepos[plan.Id] = plan.Repo
 	}
 	// Track the most recent successful stats operation per repo; used as a
 	// fallback for repos whose backups are managed outside Backrest.
@@ -78,6 +83,17 @@ func (s *BackrestHandler) GetSummaryDashboard(ctx context.Context, req *connect.
 				if _, exists := repoLatestStats[op.RepoGuid]; !exists {
 					repoLatestStats[op.RepoGuid] = statsOp.Stats
 				}
+			}
+		}
+		for _, snapshot := range protoutil.RetentionRemovedSnapshots(op) {
+			if acc := repoAccs[op.RepoGuid]; acc != nil {
+				acc.observeRetention(snapshot)
+			}
+			planID := repo.PlanFromTags(snapshot.GetTags())
+			instance := repo.InstanceIDFromTags(snapshot.GetTags())
+			if acc := planAccs[planID]; acc != nil && repoIDs[op.RepoGuid] == planRepos[planID] &&
+				(instance == "" || instance == cfg.Instance) {
+				acc.observeRetention(snapshot)
 			}
 		}
 		return nil
@@ -141,9 +157,10 @@ func localMidnight(t time.Time) time.Time {
 
 // summaryDayAcc accumulates per-day backup stats for the dashboard history strip.
 type summaryDayAcc struct {
-	bytesAdded   int64
-	bytesScanned int64
-	statusCounts map[v1.OperationStatus]int64
+	retentionRemoved int64
+	bytesAdded       int64
+	bytesScanned     int64
+	statusCounts     map[v1.OperationStatus]int64
 }
 
 type chartEntry struct {
@@ -194,6 +211,7 @@ type summaryAcc struct {
 	// tracks the earliest in-window day with a backup; reachedCutoff means backups
 	// exist beyond the window, so the history strip spans the full window.
 	perDay        map[int64]*summaryDayAcc
+	retentionIDs  map[string]struct{}
 	oldestDay     time.Time
 	reachedCutoff bool
 
@@ -218,10 +236,36 @@ func newSummaryAcc(cutoffMidnight time.Time) *summaryAcc {
 	return &summaryAcc{
 		cutoffMidnight:        cutoffMidnight,
 		perDay:                make(map[int64]*summaryDayAcc),
+		retentionIDs:          make(map[string]struct{}),
 		seenBackupSnapshotIDs: make(map[string]struct{}),
 		activeSnapshotIDs:     make(map[string]struct{}),
 		forgottenSnapshotIDs:  make(map[string]struct{}),
 		indexedSnapshotsByID:  make(map[string]indexedSnapshotEvidence),
+	}
+}
+
+func (a *summaryAcc) observeRetention(snapshot *v1.ResticSnapshot) {
+	if snapshot.GetId() == "" || snapshot.GetUnixTimeMs() <= 0 {
+		return
+	}
+	at := time.UnixMilli(snapshot.GetUnixTimeMs()).In(a.cutoffMidnight.Location())
+	day := localMidnight(at)
+	if day.Before(a.cutoffMidnight) {
+		return
+	}
+	if _, seen := a.retentionIDs[snapshot.GetId()]; seen {
+		return
+	}
+	a.retentionIDs[snapshot.GetId()] = struct{}{}
+	bucket := a.perDay[day.UnixMilli()]
+	if bucket == nil {
+		bucket = &summaryDayAcc{statusCounts: make(map[v1.OperationStatus]int64)}
+		a.perDay[day.UnixMilli()] = bucket
+	}
+	bucket.retentionRemoved++
+	a.okBackupDates = append(a.okBackupDates, at)
+	if a.oldestDay.IsZero() || day.Before(a.oldestDay) {
+		a.oldestDay = day
 	}
 }
 
@@ -521,6 +565,7 @@ func (a *summaryAcc) finalize(id string, now time.Time, allowedStaleness time.Du
 		if acc := a.perDay[day.UnixMilli()]; acc != nil {
 			bucket.BytesAdded = acc.bytesAdded
 			bucket.BytesScanned = acc.bytesScanned
+			bucket.RetentionRemoved = acc.retentionRemoved
 			for status, count := range acc.statusCounts {
 				bucket.StatusCounts = append(bucket.StatusCounts, &v1.SummaryDashboardResponse_StatusAndCount{
 					Status: status,
@@ -547,7 +592,7 @@ func (a *summaryAcc) finalize(id string, now time.Time, allowedStaleness time.Du
 			}
 			// lastOkBackup <= checkpoint <= day+1, so lastOkBackup.Before(day) is
 			// exactly "the newest OK backup landed on an earlier day" — this day had none.
-			bucket.Overdue = !lastOkBackup.IsZero() &&
+			bucket.Overdue = bucket.RetentionRemoved == 0 && !lastOkBackup.IsZero() &&
 				lastOkBackup.Before(day) &&
 				checkpoint.Sub(lastOkBackup) > allowedStaleness
 		}
